@@ -12,20 +12,40 @@ export async function createPostProcessing(renderer, scene, camera, params) {
 
   const composer = new EffectComposer(renderer);
 
-  // Pass 1: Render scene
+  // Pass 1: Render scene (stars + event horizon only, disk is ray-marched)
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
-  // Pass 2: Gravitational lensing
+  // Pass 2: Gravitational lensing + ray-marched accretion disk
   const lensingShader = {
     uniforms: {
       tDiffuse: { value: null },
       tScene: { value: null },
-      resolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
-      bhScreenPos: { value: new THREE.Vector3(0.5, 0.5, 0) },
-      bhScreenRadius: { value: 0.05 },
+      resolution: { value: new THREE.Vector2(
+        window.innerWidth * Math.min(window.devicePixelRatio, 2),
+        window.innerHeight * Math.min(window.devicePixelRatio, 2)
+      ) },
+
+      // Camera matrices (updated per frame)
+      invProjectionMatrix: { value: new THREE.Matrix4() },
+      invViewMatrix: { value: new THREE.Matrix4() },
+      uViewMatrix: { value: new THREE.Matrix4() },
+      projMatrix: { value: new THREE.Matrix4() },
+      uCameraPosition: { value: new THREE.Vector3() },
+
+      // Black hole
+      schwarzschildRadius: { value: params.schwarzschildRadius },
       lensingStrength: { value: 1.0 },
       enabled: { value: 1.0 },
+
+      // Accretion disk (ray-marched in shader)
+      diskEnabled: { value: 1.0 },
+      diskInnerRadius: { value: params.schwarzschildRadius * 3 },
+      diskOuterRadius: { value: params.schwarzschildRadius * 15 },
+      time: { value: 0 },
+      dopplerEnabled: { value: 1.0 },
+      spinDirection: { value: 1.0 },
+      colorTemp: { value: 0.85 },
     },
     vertexShader: vertSrc,
     fragmentShader: fragSrc,
@@ -44,38 +64,40 @@ export async function createPostProcessing(renderer, scene, camera, params) {
   );
   composer.addPass(bloomPass);
 
-  // Project black hole position to screen space
-  const bhWorldPos = new THREE.Vector3(0, 0, 0);
-  const projectedPos = new THREE.Vector3();
+  // Reusable matrix for inverse computation
+  const _invProjMatrix = new THREE.Matrix4();
+  const _invViewMatrix = new THREE.Matrix4();
 
-  function updateBHScreenPos(camera) {
-    projectedPos.copy(bhWorldPos);
-    projectedPos.project(camera);
+  function updateCameraUniforms(camera) {
+    // Inverse matrices for ray reconstruction
+    _invProjMatrix.copy(camera.projectionMatrix).invert();
+    _invViewMatrix.copy(camera.matrixWorld); // matrixWorld IS the inverse view matrix
 
-    // Convert from NDC [-1,1] to UV [0,1]
-    lensingPass.uniforms.bhScreenPos.value.set(
-      (projectedPos.x + 1) / 2,
-      (projectedPos.y + 1) / 2,
-      projectedPos.z
-    );
-
-    // Calculate apparent screen radius of Schwarzschild radius
-    // Use a point at the edge of the event horizon
-    const edgePoint = new THREE.Vector3(params.schwarzschildRadius, 0, 0);
-    edgePoint.project(camera);
-    const edgeScreen = (edgePoint.x + 1) / 2;
-    const centerScreen = (projectedPos.x + 1) / 2;
-    const screenRadius = Math.abs(edgeScreen - centerScreen);
-
-    lensingPass.uniforms.bhScreenRadius.value = screenRadius;
+    lensingPass.uniforms.invProjectionMatrix.value.copy(_invProjMatrix);
+    lensingPass.uniforms.invViewMatrix.value.copy(_invViewMatrix);
+    lensingPass.uniforms.uViewMatrix.value.copy(camera.matrixWorldInverse);
+    lensingPass.uniforms.projMatrix.value.copy(camera.projectionMatrix);
+    lensingPass.uniforms.uCameraPosition.value.copy(camera.position);
   }
 
   return {
     composer,
     lensingPass,
     bloomPass,
-    render() {
-      updateBHScreenPos(camera);
+    render(time, params) {
+      updateCameraUniforms(camera);
+
+      // Update disk params every frame
+      const u = lensingPass.uniforms;
+      u.time.value = time;
+      u.schwarzschildRadius.value = params.schwarzschildRadius;
+      u.diskInnerRadius.value = params.schwarzschildRadius * 3;
+      u.diskOuterRadius.value = params.schwarzschildRadius * 15;
+      u.dopplerEnabled.value = params.dopplerEnabled ? 1.0 : 0.0;
+      u.spinDirection.value = params.spinDirection;
+      u.colorTemp.value = params.colorTemp;
+      u.diskEnabled.value = params.lensingEnabled ? 1.0 : 0.0;
+
       composer.render();
     },
     setSize(w, h) {

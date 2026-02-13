@@ -15,8 +15,8 @@ void main() {
   vWorldPos = (modelMatrix * vec4(pos, 1.0)).xyz;
 
   // Calculate radius and angle from center
-  vRadius = length(pos.xz);
-  vAngle = atan(pos.z, pos.x);
+  vRadius = length(pos.xy);
+  vAngle = atan(pos.y, pos.x);
 
   // Keplerian orbital velocity: v ∝ r^(-1/2)
   // Angular velocity ω ∝ r^(-3/2)

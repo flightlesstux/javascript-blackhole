@@ -65,6 +65,10 @@ async function init() {
     createPostProcessing(renderer, scene, camera, params),
   ]);
 
+  // Hide the 3D disk mesh — disk is now ray-marched inside the lensing shader
+  // The 3D mesh is kept as fallback when lensing is disabled
+  accretionDisk.setVisible(!params.lensingEnabled);
+
   // Controls
   const controls = setupControls(camera, renderer, params, {
     onMassChange(value) {
@@ -77,6 +81,8 @@ async function init() {
     },
     onLensingToggle(value) {
       postProcessing.setLensingEnabled(value);
+      // Show 3D disk mesh only when lensing is off (fallback)
+      accretionDisk.setVisible(!value);
     },
     onLensingStrength(value) {
       postProcessing.setLensingStrength(value);
@@ -114,14 +120,19 @@ async function init() {
     // Update components
     controls.update();
     blackhole.update(camera);
-    accretionDisk.update(elapsedTime, delta, params);
 
-    if (jets.visible) {
+    // Update 3D disk only if visible (lensing off)
+    if (!params.lensingEnabled) {
+      accretionDisk.update(elapsedTime, delta, params);
+    }
+
+    if (jets.visible && !params.pause) {
       jets.update(elapsedTime);
     }
 
     // Render through post-processing pipeline
-    postProcessing.render();
+    // Passes elapsedTime and params so lensing shader can ray-march the disk
+    postProcessing.render(elapsedTime, params);
   }
 
   animate();
@@ -131,9 +142,14 @@ async function init() {
 
 init().catch(err => {
   console.error('Failed to initialize:', err);
-  document.body.innerHTML = `<div style="color:white;padding:40px;font-family:monospace;">
-    <h2>Error initializing simulation</h2>
-    <p>${err.message}</p>
-    <p>Make sure to serve this via a local HTTP server (e.g., <code>npx serve .</code>)</p>
-  </div>`;
+  const errorDiv = document.createElement('div');
+  errorDiv.style.cssText = 'color:white;padding:40px;font-family:monospace;';
+  const h2 = document.createElement('h2');
+  h2.textContent = 'Error initializing simulation';
+  const p1 = document.createElement('p');
+  p1.textContent = err.message;
+  const p2 = document.createElement('p');
+  p2.innerHTML = 'Make sure to serve this via a local HTTP server (e.g., <code>npx serve .</code>)';
+  errorDiv.append(h2, p1, p2);
+  document.body.replaceChildren(errorDiv);
 });

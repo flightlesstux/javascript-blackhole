@@ -51,12 +51,29 @@ export function createStarfield(scene) {
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
 
-  const material = new THREE.PointsMaterial({
-    size: 1.5,
-    sizeAttenuation: true,
+  const material = new THREE.ShaderMaterial({
+    uniforms: {},
+    vertexShader: `
+      attribute float size;
+      varying vec3 vColor;
+      void main() {
+        vColor = color;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = size * (300.0 / -mvPosition.z);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      void main() {
+        float d = length(gl_PointCoord - vec2(0.5));
+        if (d > 0.5) discard;
+        float alpha = smoothstep(0.5, 0.1, d) * 0.9;
+        gl_FragColor = vec4(vColor * 1.2, alpha);
+      }
+    `,
     vertexColors: true,
     transparent: true,
-    opacity: 0.9,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });

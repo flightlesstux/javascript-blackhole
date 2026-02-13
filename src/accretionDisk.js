@@ -31,12 +31,9 @@ export async function createAccretionDisk(scene, params) {
   });
 
   const disk = new THREE.Mesh(geometry, material);
-  disk.rotation.x = -Math.PI / 2; // Lay flat in XZ plane
+  disk.rotation.x = -Math.PI / 2 + 0.15; // Lay flat in XZ plane with slight tilt
   disk.name = 'accretionDisk';
   scene.add(disk);
-
-  // Slight tilt for visual interest
-  disk.rotation.x = -Math.PI / 2 + 0.15;
 
   return {
     mesh: disk,
@@ -46,6 +43,9 @@ export async function createAccretionDisk(scene, params) {
       material.uniforms.dopplerEnabled.value = params.dopplerEnabled ? 1.0 : 0.0;
       material.uniforms.spinDirection.value = params.spinDirection;
       material.uniforms.colorTemp.value = params.colorTemp;
+    },
+    setVisible(v) {
+      disk.visible = v;
     },
     setRadius(Rs) {
       const newInner = Rs * 3;
